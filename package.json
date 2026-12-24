@@ -2,6 +2,7 @@
   "name": "ai-factory",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Yerel, çok ajanlı (Claude / Gemini / Antigravity) yazılım fabrikası: GitHub Issues → analiz → geliştirme → test → review → güvenlik → PR → onay → deploy",
   "type": "module",
   "engines": { "node": ">=22.13" },

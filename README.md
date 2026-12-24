@@ -130,3 +130,7 @@ npm run dev         # geliştirme modu
 npm run typecheck   # tip kontrolü
 npm test            # testler
 ```
+
+## Lisans
+
+[MIT](LICENSE)

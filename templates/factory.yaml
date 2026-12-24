@@ -1,0 +1,111 @@
+# Imece Factory proje ayarları. Ekrandaki Ayarlar sayfası bu dosyayı yazar; elle de düzenlenebilir.
+name: __NAME__
+repo: __REPO__              # GitHub sahip/depo
+baseBranch: main
+issueLabel: factory         # bu etiketi taşıyan açık Issue'lar kuyruğa girer (öncelik: P0–P3 etiketleri)
+workdir: .                  # komutların çalıştığı alt dizin
+profile: standard           # lite | standard | strict — hangi kapıların koşacağı (README → Profiller)
+runner: local               # local | podman (servis gerekiyorsa podman; servis yoksa iş yine yerelde koşar)
+concurrency: 1
+maxAttempts: 3              # aynı kapı (test, review, CI…) en fazla kaç kez denenir; toplam tur sınırı bunun 3 katı
+budgetUsdPerTask: 20
+
+# Ajanların okuması gereken proje belgeleri
+context:
+  - README.md
+
+# Asla bozulmaması gereken kurallar (reviewer ve güvenlik ajanı bunlara göre denetler)
+invariants: |
+  - Testler silinmez/atlanmaz.
+
+# Belgeci ajanın kuralları
+docsInstructions: |
+  - Kullanıcıya görünen davranış değiştiyse README/CHANGELOG güncellenir.
+
+# Podman ile iş başına açılan servisler. Şablonlar: {{services.<ad>.port}}, {{secret.<ad>}} (iş başına üretilir)
+services: {}
+#  postgres:
+#    image: docker.io/library/postgres:16-alpine
+#    port: 5432
+#    env: { POSTGRES_PASSWORD: "{{secret.pg}}" }
+#    ready: pg_isready -U postgres
+
+env: {}
+#  DATABASE_URL: postgres://postgres:{{secret.pg}}@127.0.0.1:{{services.postgres.port}}/postgres
+
+# Worktree açıldıktan sonra bir kez (servisler her başlatmada yeniden kurulur)
+setup:
+  - name: bağımlılıklar
+    run: npm ci
+    creates: node_modules
+
+checks:
+  test:
+    - name: typecheck
+      run: npm run typecheck
+    - name: testler
+      run: npm test
+  security:
+    - name: npm audit
+      run: npm audit --omit=dev --audit-level=high
+      optional: true
+
+# Otonom karar. ask: her karar sorusu size gelir. auto: kritik olmayan sorularda analistin önerisiyle ilerler
+# (karar Issue'ya, iş loguna, PR açıklamasına ve canlı onayına yazılır). Yüksek risk, migration, analistin "kritik" dediği
+# sorular ve yerleşik kritik konular (migration, ödeme, yetki, güvenlik, kişisel veri, yasal, veri silme…) her zaman sorulur.
+autonomy:
+  decisions: ask
+  criticalTopics: []        # projeye özel kritik konular, ör. ["bakiye", "fiyat"]
+  transientRetries: 1       # ağ/TLS/oran sınırı gibi geçici hatalarda insana düşmeden önce yeniden deneme
+
+# Testler. Test yazarı (stages.testWrite) geliştirmeden önce kabul testlerini yazar; bu yollar dışına yazamaz,
+# yazdığı testler kilitlenir. Hedefli kurallar seçilen test dosyalarını koşar:
+#   use: red  → test yazarının testlerinin geliştirmeden önce KIRMIZI olduğunu kanıtlar
+#   use: test → test aşamasında etkilenen testleri (değişen + analistin saydığı + kabul testleri) koşar
+# {{files}} = kuralın çalışma dizinine göre yollar, {{names}} = dosya adları. ports: doluysa 3 dk boşalması beklenir, sonra iş insana kalır.
+tests:
+  paths: ["**/test/**", "**/tests/**", "**/*.test.*", "**/*.spec.*"]
+  requireForUi: false       # true: arayüz değiştiyse en az bir "ui: true" kural koşmalı
+  targeted: []
+#    - name: birim testleri
+#      match: ["test/**/*.test.ts"]
+#      run: node --import tsx --test {{files}}
+#      use: [red]
+#    - name: tarayıcı testleri
+#      match: ["e2e/**/*.spec.ts"]
+#      run: npx playwright test {{files}}
+#      ui: true
+#      ports: [3000]
+
+# Geliştirici ajanın çalıştırabileceği ek komut kalıpları (Claude Code izin sözdizimi)
+# bash: open (varsayılan) → yazan ajanlar kendi worktree'sinde her komutu çalıştırır; yasak listesi (push, gh, ssh, curl,
+# psql, .env okuma…) korunur. bash: list → yalnız developerBash kalıpları ("x:*" yalnız "x" ve "x <boşluk>…" ile eşleşir).
+agentTools:
+  bash: open
+  developerBash:
+    - "npm test:*"
+    - "npm run:*"
+    - "npx tsc:*"
+
+# Ajan seçimi: claude | gemini | ... ; review aşamalarında ve test yazımında ayrıca "cross" (karşı model) veya "same" (aynı model, ayrı oturum)
+# testWrite: off → ayrı test yazarı yok, testleri geliştirici yazar
+# security: off → güvenlik ajanı hiç koşmaz (sır taraması ve checks.security yine koşar)
+# prReview: merge öncesi hafif son kapı (kodu yeniden incelemez; review sonrası değişiklikler, kapsam, geri alınamaz adımlar, CI); off → kapalı
+stages:
+  analyze: claude
+  testWrite: cross
+  implement: claude
+  review: cross
+  security: claude
+  docs: claude
+  prReview: cross
+
+deploy:
+  enabled: false
+  requireApproval: true     # canlıdan önce proje kartında onay; false: her merge'den sonra kendiliğinden
+  run: ""                   # {{ref}} = yayınlanacak ana dal commit'i
+  health: ""
+  rollback: ""
+  currentRef: ""            # canlıdaki commit'i yazdıran komut; canlıdaki bir değişikliği düşürecek deploy'u engeller
+  appPaths: []              # ayrı uygulama paketine giden yollar, ör. ["apps/mobile/**"]; yalnız bunlar değiştiyse sunucu yayını istenmez
+  ignore: []                # yayın gerektirmeyen yollar, ör. ["docs/**"]; ikisinde de olmayan her dosya sunucu değişikliği sayılır
